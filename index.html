@@ -1,0 +1,208 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leitor EAN - Baklizi</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #eef2f7;
+      font-family: Arial, sans-serif;
+      color: #172331;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: 25px auto;
+      background: white;
+      padding: 24px;
+      border-radius: 16px;
+      box-shadow: 0 4px 18px #0002;
+      text-align: center;
+    }
+
+    h2 { color: #174a8b; }
+
+    #reader {
+      width: 100%;
+      margin: 20px auto;
+      overflow: hidden;
+      border-radius: 12px;
+    }
+
+    button {
+      width: 100%;
+      padding: 16px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 9px;
+      background: #174a8b;
+      color: white;
+      font-size: 17px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.vermelho { background: #c62828; }
+
+    #resultado {
+      margin-top: 18px;
+      padding: 15px;
+      background: #eaf1fa;
+      border-radius: 9px;
+      font-size: 21px;
+      font-weight: bold;
+      overflow-wrap: anywhere;
+    }
+
+    #mensagem {
+      color: #687789;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <h2>BAKLIZI</h2>
+  <h3>LEITOR DE CÓDIGO DE BARRAS</h3>
+
+  <p id="mensagem">
+    Autorize o acesso à câmera para iniciar a leitura.
+  </p>
+
+  <div id="reader"></div>
+
+  <div id="resultado">Aguardando leitura...</div>
+
+  <button id="iniciar" onclick="iniciarLeitor()">
+    INICIAR CÂMERA
+  </button>
+
+  <button class="vermelho" onclick="fecharLeitor()">
+    VOLTAR AO SISTEMA
+  </button>
+</div>
+
+<script>
+  let leitor = null;
+  let lendo = false;
+  let codigoLido = false;
+
+  async function iniciarLeitor() {
+    if (lendo) return;
+
+    try {
+      document.getElementById("mensagem").textContent =
+        "Solicitando acesso à câmera...";
+
+      leitor = new Html5Qrcode("reader");
+
+      const cameras = await Html5Qrcode.getCameras();
+
+      if (!cameras || cameras.length === 0) {
+        throw new Error("Nenhuma câmera encontrada.");
+      }
+
+      let camera = cameras.find(c =>
+        /back|rear|environment|traseira/i.test(c.label)
+      );
+
+      camera = camera || cameras[cameras.length - 1];
+
+      codigoLido = false;
+
+      await leitor.start(
+        camera.id,
+        {
+          fps: 12,
+          qrbox: { width: 280, height: 130 },
+          aspectRatio: 1.5,
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128
+          ]
+        },
+        codigo => {
+          if (codigoLido) return;
+
+          codigoLido = true;
+
+          document.getElementById("resultado").textContent = codigo;
+          document.getElementById("mensagem").textContent =
+            "Código identificado com sucesso!";
+
+          enviarCodigo(codigo);
+        },
+        () => {}
+      );
+
+      lendo = true;
+
+      document.getElementById("iniciar").textContent =
+        "CÂMERA ATIVA";
+
+    } catch (erro) {
+      document.getElementById("mensagem").textContent =
+        "Não foi possível acessar a câmera: " + erro.message;
+
+      if (leitor) {
+        leitor.clear().catch(() => {});
+        leitor = null;
+      }
+    }
+  }
+
+  async function enviarCodigo(codigo) {
+    try {
+      if (leitor && lendo) {
+        await leitor.stop();
+        lendo = false;
+      }
+
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({
+          tipo: "BAKLIZI_EAN",
+          codigo: codigo
+        }, "*");
+
+        document.getElementById("mensagem").textContent =
+          "Código enviado ao sistema!";
+
+        setTimeout(() => window.close(), 1200);
+      } else {
+        document.getElementById("mensagem").textContent =
+          "Código lido. Abra o sistema principal para continuar.";
+      }
+
+    } catch (erro) {
+      document.getElementById("mensagem").textContent =
+        "Código lido, mas não foi possível retornar ao sistema.";
+    }
+  }
+
+  async function fecharLeitor() {
+    if (leitor && lendo) {
+      await leitor.stop().catch(() => {});
+      lendo = false;
+    }
+
+    window.close();
+  }
+</script>
+
+</body>
+</html>
