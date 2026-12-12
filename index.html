@@ -98,13 +98,17 @@
   let leitor = null;
   let lendo = false;
   let codigoLido = false;
+  let enviando = false;
+
+  function mensagem(texto) {
+    document.getElementById("mensagem").textContent = texto;
+  }
 
   async function iniciarLeitor() {
-    if (lendo) return;
+    if (lendo || enviando) return;
 
     try {
-      document.getElementById("mensagem").textContent =
-        "Solicitando acesso à câmera...";
+      mensagem("Solicitando acesso à câmera...");
 
       leitor = new Html5Qrcode("reader");
 
@@ -121,6 +125,7 @@
       camera = camera || cameras[cameras.length - 1];
 
       codigoLido = false;
+      lendo = true;
 
       await leitor.start(
         camera.id,
@@ -137,66 +142,106 @@
           ]
         },
         codigo => {
-          if (codigoLido) return;
+          if (codigoLido || enviando) return;
 
           codigoLido = true;
 
           document.getElementById("resultado").textContent = codigo;
-          document.getElementById("mensagem").textContent =
-            "Código identificado com sucesso!";
+
+          mensagem("Código reconhecido! Enviando ao sistema...");
 
           enviarCodigo(codigo);
         },
         () => {}
       );
 
-      lendo = true;
-
       document.getElementById("iniciar").textContent =
         "CÂMERA ATIVA";
 
+      if (!codigoLido) {
+        mensagem("Câmera ativa. Posicione o código de barras.");
+      }
+
     } catch (erro) {
-      document.getElementById("mensagem").textContent =
-        "Não foi possível acessar a câmera: " + erro.message;
+      lendo = false;
+
+      mensagem("Não foi possível acessar a câmera: " + erro.message);
 
       if (leitor) {
-        leitor.clear().catch(() => {});
+        try {
+          await leitor.clear();
+        } catch (e) {}
+
         leitor = null;
       }
     }
   }
 
   async function enviarCodigo(codigo) {
-    try {
-      if (leitor && lendo) {
-        await leitor.stop();
-        lendo = false;
-      }
+    if (enviando) return;
 
+    enviando = true;
+
+    try {
+      // Primeiro tenta enviar o código ao sistema principal.
       if (window.opener && !window.opener.closed) {
+
         window.opener.postMessage({
           tipo: "BAKLIZI_EAN",
           codigo: codigo
-        }, "*");
+        }, "https://script.google.com");
 
-        document.getElementById("mensagem").textContent =
-          "Código enviado ao sistema!";
+        mensagem("Código enviado ao sistema! Aguarde...");
 
-        setTimeout(() => window.close(), 1200);
+        // Tenta devolver o foco ao sistema principal.
+        try {
+          window.opener.focus();
+        } catch (e) {}
+
+        // Só depois tenta parar a câmera.
+        if (leitor && lendo) {
+          try {
+            await leitor.stop();
+          } catch (e) {
+            console.log("Aviso ao parar câmera:", e);
+          }
+
+          lendo = false;
+        }
+
+        document.getElementById("iniciar").textContent =
+          "CÓDIGO ENVIADO";
+
+        setTimeout(() => {
+          window.close();
+        }, 1800);
+
       } else {
-        document.getElementById("mensagem").textContent =
-          "Código lido. Abra o sistema principal para continuar.";
+        mensagem(
+          "EAN reconhecido: " + codigo +
+          ". Porém, o sistema principal não está conectado. " +
+          "Feche esta página e abra o leitor pelo botão do sistema."
+        );
+
+        enviando = false;
       }
 
     } catch (erro) {
-      document.getElementById("mensagem").textContent =
-        "Código lido, mas não foi possível retornar ao sistema.";
+      mensagem(
+        "Falha no envio: " + erro.message +
+        ". O código reconhecido foi: " + codigo
+      );
+
+      enviando = false;
     }
   }
 
   async function fecharLeitor() {
     if (leitor && lendo) {
-      await leitor.stop().catch(() => {});
+      try {
+        await leitor.stop();
+      } catch (e) {}
+
       lendo = false;
     }
 
